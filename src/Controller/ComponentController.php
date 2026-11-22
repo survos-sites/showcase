@@ -62,6 +62,6 @@ class ComponentController extends AbstractController
         $site = $sites->findOneBy(['component' => $component]);
         $path = $site?->screenshotPath;
 
-        return ['component' => $component, 'site' => $site, 'screenshot' => $path ? '/'.basename($path) : null];
+        return ['component' => $component, 'site' => $site, 'screenshot' => $path ? '/'.ltrim($path, '/') : null];
     }
 }
