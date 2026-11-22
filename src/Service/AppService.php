@@ -28,6 +28,7 @@ final class AppService
         private readonly ComponentRepository $componentRepo,
         private readonly SiteRepository $siteRepo,
         private readonly EntityManagerInterface $em,
+        private readonly ComponentIndex $componentIndex,
         #[Autowire('%kernel.project_dir%')] private readonly string $projectDir,
     ) {}
 
@@ -108,6 +109,27 @@ final class AppService
      *
      * @param string[] $codes
      */
+    #[AsCommand('app:skills', 'list survos bundles that ship no agent skill, most-required first')]
+    public function skills(SymfonyStyle $io,
+        #[Option('how many to list; 0 for all')] int $limit = 30,
+    ): int {
+        $gaps = $this->componentIndex->skillGaps();
+        $shown = $limit > 0 ? array_slice($gaps, 0, $limit) : $gaps;
+
+        $io->table(['package', 'used by', 'note', 'description'], array_map(fn (array $g) => [
+            $g['composerName'],
+            $g['usedBy'],
+            $g['undeclaredSkills'] ? 'not in extra.ai-mate.skills: '.implode(', ', $g['undeclaredSkills']) : '',
+            u($g['description'] ?? '')->truncate(60, '…'),
+        ], $shown));
+        $io->note(sprintf(
+            '%d survos bundles/libraries give apps no skill. A bundle ships one as skills/<name>/SKILL.md plus composer.json "extra": {"ai-mate": {"skills": ["skills"]}}; apps install them with vendor/bin/mate discover.',
+            count($gaps),
+        ));
+
+        return Command::SUCCESS;
+    }
+
     #[AsCommand('app:screenshot', 'capture a screenshot of each Site for the search cards')]
     public function screenshot(
         SymfonyStyle $io,

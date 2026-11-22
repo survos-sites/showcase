@@ -1,0 +1,17 @@
+mcp:
+    servers:
+        default:
+            name: 'showcase'
+            version: '1.0.0'
+            description: 'Index of every Survos/Museado package and deployed site'
+            instructions: |
+                Showcase indexes every Survos/Museado package (bundles, libraries, apps) and deployed site.
+                Before writing a new reader, writer, importer, service or bundle, call component_find:
+                the code you need often already exists (e.g. survos/jsonl-bundle for .jsonl files).
+            registry: 'App\Mcp\'
+            transports:
+                stdio: true
+            http:
+                path: /mcp
+                # *.wip reaches the local server through the Symfony proxy
+                allowed_hosts: ['localhost', '127.0.0.1', 'showcase.wip']
