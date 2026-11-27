@@ -10,9 +10,8 @@ use App\Enum\ComponentKind;
 use App\Repository\ComponentRepository;
 use App\Repository\SiteRepository;
 use Doctrine\ORM\EntityManagerInterface;
-use Playwright\Configuration\PlaywrightConfigBuilder;
-use Playwright\PlaywrightFactory;
 use App\Service\SymfonyProxy;
+use Survos\DocBundle\Screenshot\Screenshotter;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
@@ -29,6 +28,7 @@ final class AppService
         private readonly SiteRepository $siteRepo,
         private readonly EntityManagerInterface $em,
         private readonly ComponentIndex $componentIndex,
+        private readonly Screenshotter $screenshotter,
         #[Autowire('%kernel.project_dir%')] private readonly string $projectDir,
     ) {}
 
@@ -102,13 +102,6 @@ final class AppService
         return Command::SUCCESS;
     }
 
-    /**
-     * One JPEG per Site, the top of the home page at a desktop viewport, for the search cards.
-     * Playwright drives the installed Google Chrome (no chromedriver to keep in step), as
-     * doc:screenshot does; .wip hosts go through the Symfony proxy.
-     *
-     * @param string[] $codes
-     */
     #[AsCommand('app:skills', 'list survos bundles that ship no agent skill, most-required first')]
     public function skills(SymfonyStyle $io,
         #[Option('how many to list; 0 for all')] int $limit = 30,
@@ -130,39 +123,25 @@ final class AppService
         return Command::SUCCESS;
     }
 
+    /**
+     * One JPEG per Site, the top of the home page at a desktop viewport, for the search cards.
+     * doc-bundle's Screenshotter drives headless Chrome; .wip hosts go through the Symfony proxy.
+     *
+     * @param string[] $codes
+     */
     #[AsCommand('app:screenshot', 'capture a screenshot of each Site for the search cards')]
     public function screenshot(
         SymfonyStyle $io,
         #[Argument('site codes, e.g. lingua kpa; every site when omitted')] array $codes = [],
         #[Option('capture production (https://<site>.survos.com) instead of the local .wip site')] bool $prod = false,
-        #[Option('browser: chrome (installed Google Chrome) or chromium (vendor/bin/playwright-install chromium)')] string $channel = 'chrome',
     ): int {
-        if (!class_exists(PlaywrightFactory::class)) {
-            $io->error('Screenshots need playwright-php/playwright: composer require --dev playwright-php/playwright');
-
-            return Command::FAILURE;
-        }
-
         $sites = $codes !== [] ? $this->siteRepo->findBy(['id' => $codes]) : $this->siteRepo->findBy([], ['id' => 'ASC']);
         $dir = $this->projectDir.'/public/screenshots';
-        is_dir($dir) || mkdir($dir, 0777, true);
-
-        $config = PlaywrightConfigBuilder::create()->withHeadless(true);
-        if ($channel !== 'chromium') {
-            $config->withChannel($channel);
-        }
-        if (!$prod) {
-            $config->withProxy('http://127.0.0.1:7080');
-        }
 
         $captured = 0;
         $skipped = [];
         $failed = [];
-
-        $playwright = PlaywrightFactory::create($config->build()); // keep referenced: dropping it stops the Node server
-        $browser = $playwright->chromium()->launch();
         try {
-            $context = $browser->newContext(['ignoreHTTPSErrors' => true, 'viewport' => ['width' => 1440, 'height' => 900]]);
             foreach ($sites as $site) {
                 if (!$prod && !$site->running) {
                     $skipped[] = $site->id;
@@ -170,37 +149,26 @@ final class AppService
                 }
 
                 $url = $prod ? $site->productionUrl : $site->localUrl;
-                $relative = sprintf('screenshots/%s.jpg', $site->id);
                 $io->writeln(sprintf('  %-16s %s', $site->id, $url));
-
-                $page = $context->newPage();
                 try {
-                    $response = $page->goto($url, ['waitUntil' => 'load', 'timeout' => 30000]);
-                    if ($response !== null && $response->status() >= 400) {
-                        // An error page (e.g. Cloudflare's 52x) is not a picture of the site.
-                        $failed[$site->id] = sprintf('HTTP %d', $response->status());
-                        continue;
-                    }
-                    try {
-                        // Let late images and fonts land; pages that poll never go idle, so cap it.
-                        $page->waitForLoadState('networkidle', ['timeout' => 5000]);
-                    } catch (\Throwable) {
-                    }
-                    $page->screenshot("$dir/{$site->id}.jpg", ['type' => 'jpeg', 'quality' => 80]);
+                    $shot = $this->screenshotter->capture($url, "$dir/{$site->id}.jpg", ['fullPage' => false, 'quality' => 80, 'timeout' => 30_000]);
                 } catch (\Throwable $e) {
                     // One site that will not load is a finding about that site, not a reason to stop.
                     $failed[$site->id] = strtok($e->getMessage(), "\n");
                     continue;
-                } finally {
-                    $page->close();
+                }
+                if (($shot['status'] ?? 200) >= 400) {
+                    // An error page (e.g. Cloudflare's 52x) is not a picture of the site.
+                    $failed[$site->id] = sprintf('HTTP %d', $shot['status']);
+                    continue;
                 }
 
-                $site->screenshotPath = $relative;
+                $site->screenshotPath = sprintf('screenshots/%s.jpg', $site->id);
                 $site->screenshotAt = new \DateTimeImmutable();
                 ++$captured;
             }
         } finally {
-            $browser->close();
+            $this->screenshotter->close();
         }
 
         $this->em->flush();
