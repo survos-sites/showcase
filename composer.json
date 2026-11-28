@@ -3,8 +3,8 @@
     "name": "survos-sites/showcase",
     "description": "A showcase of survos sites and asciicasts",
     "license": "proprietary",
-    "prefer-stable": true,
     "minimum-stability": "beta",
+    "prefer-stable": true,
     "require": {
         "php": "^8.5",
         "ext-ctype": "*",
@@ -136,8 +136,7 @@
     },
     "extra": {
         "symfony": {
-            "allow-contrib": true,
-            "require": "^8.2"
+            "allow-contrib": true
         },
         "ai-mate": {
             "extension": false,
