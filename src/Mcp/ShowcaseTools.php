@@ -10,8 +10,8 @@ use App\Enum\ComponentKind;
 use App\Repository\ComponentRepository;
 use App\Repository\SiteRepository;
 use App\Service\ComponentIndex;
-use Mcp\Capability\Attribute\McpTool;
-use Mcp\Exception\ToolCallException;
+use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Exception\ToolCallException;
 use Mcp\Schema\ToolAnnotations;
 
 /**
